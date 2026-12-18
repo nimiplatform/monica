@@ -1,0 +1,79 @@
+schema_version: 2
+app_id: io.github.nimiplatform.monica
+profile: standalone
+manifest_role: submitted-input
+carriers:
+  - managed-web
+  - web
+public_slug: monica
+routing_mode: spa
+surface_tone: auto
+access_mode: guest-preview
+locales:
+  en:
+    display_name: Monica
+    summary: Local-first Personal Relationship Manager (Personal CRM) to remember birthdays, gift ideas, preferences, calls, and life journal moments—plus an on-demand Nimi AI Relationship & Gift Coach.
+  zh:
+    display_name: Monica 个人关系管家
+    summary: 本地优先的个人关系管理（Personal CRM）应用，帮助你记住亲友生日、礼物灵感、饮食偏好、通话记录与生活日记，并按需提供 Nimi AI 关系与送礼教练。
+app_access:
+  - runtime.consume
+  - integration.provide
+ai_slots:
+  - slot_id: companion
+    capability_contract: text.generate
+    label: AI Relationship & Gift Coach
+    description: Brainstorms contact-grounded gift ideas, drafts warm birthday or catch-up messages, and extracts structured call logs and reminders from quick notes.
+    required: true
+remote_access:
+  mode: direct
+storage_policy:
+  kind: nimi-mediated-default
+build:
+  output_dir: dist/renderer
+  build_command: pnpm run build
+  test_command: pnpm run test:app
+  targets:
+    desktop-universal:
+      payload_path: dist/renderer
+      runtime_entry: payload/index.html
+      build_command: pnpm run build
+    web:
+      payload_path: dist-web
+      runtime_entry: payload/index.html
+      build_command: pnpm run build:web
+local_development:
+  electron:
+    renderer_origin: http://127.0.0.1:4445
+  web:
+    command: pnpm run dev:web
+    local_port: 4445
+safety_profile:
+  intended_audience: general
+  content_descriptors: []
+  ai:
+    direct_interaction: true
+    interaction_notice: present
+    risk_features: []
+    subject_notice: not-applicable
+    outputs:
+      - modality: text
+        exposure: exportable
+        publication_control: not-applicable
+        in_product_notice: present
+        export_visible_marking: absent
+        machine_readable_marking: absent
+  data_practices:
+    publisher_direct_external_network: false
+    telemetry: []
+    third_party_account: none
+    user_content_sharing: none
+    commercial_features: []
+    sensitive_data_categories:
+      - contacts
+  high_impact_decision_uses: []
+metadata:
+  icon: assets/icon.png
+  author: Monica Team and contributors; Nimi adaptation contributors
+  homepage_url: https://github.com/nimiplatform/monica
+  support_url: https://github.com/nimiplatform/monica/issues

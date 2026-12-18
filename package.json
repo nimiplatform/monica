@@ -1,37 +1,52 @@
 {
-    "$schema": "https://www.schemastore.org/package.json",
-    "private": true,
-    "type": "module",
-    "packageManager": "bun@1.4.5",
-    "scripts": {
-        "build": "vp build",
-        "dev": "vp dev"
-    },
-    "dependencies": {
-        "@alpinejs/anchor": "^3.17.6",
-        "@alpinejs/focus": "^3.17.6",
-        "@alpinejs/morph": "^3.17.6",
-        "@hotwired/turbo": "^8.0.23",
-        "@imacrayon/alpine-ajax": "^0.12.7",
-        "@laravel/passkeys": "^0.4.1",
-        "alpinejs": "^3.17.6",
-        "instant.page": "^5.2.0",
-        "tailwindcss": "^4.3.5"
-    },
-    "devDependencies": {
-        "@tailwindcss/vite": "^4.3.5",
-        "concurrently": "^10.1.0",
-        "laravel-vite-plugin": "^3.2.1",
-        "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4000",
-        "vite-plus": "^1.11.0"
-    },
-    "overrides": {
-        "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4000"
-    },
-    "optionalDependencies": {
-        "@laravel/multiplex": "^0.4.5",
-        "@rollup/rollup-linux-x64-gnu": "^4.71.1",
-        "@tailwindcss/oxide-linux-x64-gnu": "^4.3.5",
-        "lightningcss-linux-x64-gnu": "^1.33.0"
-    }
+  "name": "monica",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "description": "Monica — Local-first Personal Relationship Manager (Personal CRM) with Life Journal, Gift Tracker, and on-demand Nimi AI Relationship & Gift Coach.",
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev": "nimi-app dev --shell electron",
+    "dev:shell": "nimi-app dev",
+    "dev:renderer": "node ./node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4445 --strictPort",
+    "dev:web": "node ./node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4445 --strictPort",
+    "build": "vite build --base=./",
+    "build:web": "vite build --mode web --base=/",
+    "preview": "vite preview --host 127.0.0.1 --port 4445",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:app": "vitest run",
+    "sync": "nimi-app sync",
+    "check": "nimi-app check",
+    "pack": "nimi-app pack"
+  },
+  "dependencies": {
+    "lucide-react": "^0.475.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "@nimiplatform/sdk": "^0.26.0",
+    "@nimiplatform/app-shell": "^0.26.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.11",
+    "@testing-library/dom": "^10.4.0",
+    "@testing-library/jest-dom": "6.9.1",
+    "@testing-library/react": "^16.2.0",
+    "@testing-library/user-event": "^14.6.1",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "jsdom": "^25.0.1",
+    "tailwindcss": "^4.1.11",
+    "typescript": "^5.8.2",
+    "vite": "^6.4.6",
+    "vitest": "^3.1.1",
+    "@nimiplatform/app-tools": "^0.17.0",
+    "@nimiplatform/nimi-coding": "^0.7.1"
+  }
 }
