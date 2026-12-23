@@ -272,7 +272,9 @@ export const AiCoachDrawer: React.FC<AiCoachDrawerProps> = ({
                 AI Relationship &amp; Gift Coach
               </h2>
               <p className="mt-0.5 text-[11.5px] text-muted">
-                AI drafts are generated on demand via Nimi Runtime — review before saving.
+                Privacy notice: Only selected relationship notes &amp; preferences (never emails,
+                phone numbers, or addresses) are sent on demand to Nimi Runtime. Nothing is cached
+                to disk.
               </p>
             </div>
             <button

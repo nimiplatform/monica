@@ -7,47 +7,39 @@ import { defineConfig } from 'vite';
 
 const repoRoot = path.dirname(fileURLToPath(import.meta.url));
 
-export default defineConfig(({ mode }) => {
-  const isWebCarrier =
-    mode === 'web' ||
-    mode === 'web-release' ||
-    process.env.NIMI_APP_CARRIER === 'web';
-  const outDir = path.resolve(repoRoot, isWebCarrier ? 'dist-web' : 'dist/renderer');
-
-  return {
-    root: repoRoot,
-    base: isWebCarrier ? '/' : './',
-    cacheDir: path.resolve(repoRoot, '.vite'),
-    plugins: [
-      nimiAppVitePlugin({
-        root: repoRoot,
-        ...(isWebCarrier ? { env: { NIMI_APP_CARRIER: 'web' } } : {}),
-      }),
-      react(),
-      tailwindcss(),
-    ],
-    resolve: {
-      alias: {
-        '@': path.resolve(repoRoot, 'src'),
-      },
+export default defineConfig({
+  root: repoRoot,
+  base: './',
+  cacheDir: path.resolve(repoRoot, '.vite'),
+  plugins: [
+    nimiAppVitePlugin({
+      root: repoRoot,
+    }),
+    react(),
+    tailwindcss(),
+  ],
+  resolve: {
+    alias: {
+      '@': path.resolve(repoRoot, 'src'),
     },
-    build: {
-      outDir,
-      emptyOutDir: true,
-      sourcemap: false,
-      minify: true,
+  },
+  build: {
+    outDir: path.resolve(repoRoot, 'dist/renderer'),
+    emptyOutDir: true,
+    sourcemap: false,
+    minify: true,
+  },
+  server: {
+    host: '127.0.0.1',
+    port: 4445,
+    strictPort: true,
+    watch: {
+      ignored: [
+        '**/.nimi/local/**',
+        '**/dist/**',
+        '**/dist-electron/**',
+        '**/dist-electron-package/**',
+      ],
     },
-    server: {
-      host: '127.0.0.1',
-      port: 4445,
-      strictPort: true,
-      watch: {
-        ignored: [
-          '**/.nimi/local/**',
-          '**/dist/**',
-          '**/dist-web/**',
-        ],
-      },
-    },
-  };
+  },
 });

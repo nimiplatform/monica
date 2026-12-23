@@ -16,6 +16,7 @@ import {
   type UpcomingReminderItem,
 } from '../crm/types';
 import {
+  getAccountEpoch,
   guardNimiRuntime,
   isNimiConnectionRequiredResult,
   registerActiveNimiOperation,
@@ -87,11 +88,15 @@ async function runCompanionTextStream(input: {
   readonly signal?: AbortSignal;
   readonly onDelta?: (delta: string, accumulated: string) => void;
 }): Promise<RawStreamOutcome> {
+  const startEpoch = getAccountEpoch();
   const guard = await guardNimiRuntime({
     feature: input.feature,
     action: 'ai',
     slotId: COMPANION_SLOT_ID,
   });
+  if (getAccountEpoch() !== startEpoch) {
+    return { status: 'cancelled', partialText: '' };
+  }
   if (!guard.ok) {
     return { status: 'connection-required', blocked: guard };
   }
@@ -134,7 +139,7 @@ async function runCompanionTextStream(input: {
     }
 
     for await (const event of stream as AsyncIterable<NimiLocalAppTextTurnEvent>) {
-      if (cancelled || scope.signal.aborted || input.signal?.aborted) {
+      if (cancelled || scope.signal.aborted || input.signal?.aborted || getAccountEpoch() !== startEpoch) {
         await stream.cancel().catch(() => undefined);
         return { status: 'cancelled', partialText: accumulated };
       }
@@ -195,12 +200,13 @@ function summarizeContactContext(input: {
   readonly notes?: readonly Note[];
   readonly upcomingReminders?: readonly UpcomingReminderItem[];
 }): string {
+  // Privacy minimization: NEVER include contact email addresses, phone numbers,
+  // or street addresses in prompts sent to the AI runtime.
   const { contact } = input;
   const lines = [
     `Name: ${getContactFullName(contact)}${contact.nickname ? ` (nickname: ${contact.nickname})` : ''}`,
     `Relationship: ${contact.relationshipToMe || contact.category}`,
     contact.pronouns ? `Pronouns: ${contact.pronouns}` : '',
-    contact.location ? `Location: ${contact.location}` : '',
     contact.jobTitle || contact.company
       ? `Work: ${[contact.jobTitle, contact.company].filter(Boolean).join(' at ')}`
       : '',

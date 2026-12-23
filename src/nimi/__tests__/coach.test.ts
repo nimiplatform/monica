@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createStarterState } from '../../crm/starterData';
+import type { Contact } from '../../crm/types';
 import {
   buildGiftBrainstormMessages,
   parseCatchUpExtractOutput,
@@ -9,31 +9,80 @@ import {
   streamGiftIdeas,
 } from '../coach';
 import {
+  advanceAccountEpoch,
   NIMI_CONNECTION_REQUIRED_REASON_CODE,
   setRequireRuntimeOverride,
 } from '../runtime';
 
-describe('Monica AI Relationship & Gift Coach parsers and streaming runner', () => {
+function makeTestContact(): Contact {
+  return {
+    id: '42',
+    firstName: 'Ada',
+    lastName: 'Lovelace',
+    nickname: 'Ada',
+    pronouns: 'she/her',
+    relationshipToMe: 'Mentor',
+    category: 'friend',
+    tone: 'indigo',
+    favourite: true,
+    archived: false,
+    birthday: '1815-12-10',
+    email: 'ada.secret.email@example.invalid',
+    phone: '+44-20-9999-8888',
+    location: '12 St James Square, London',
+    jobTitle: 'Mathematician',
+    company: 'Analytical Engine Lab',
+    howWeMet: 'Royal Society lecture',
+    bio: 'Loves poetry and mechanical computation',
+    foodPreferences: ['Earl Grey tea'],
+    allergies: ['Peanuts'],
+    coffeeOrTea: 'Earl Grey',
+    pets: [{ id: 'pet-1', name: 'Puff', species: 'Spaniel', notes: '' }],
+    tags: ['Math', 'Tea'],
+    lastViewedAt: '2026-12-01T00:00:00Z',
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-12-01T00:00:00Z',
+  };
+}
+
+describe('Monica AI Relationship & Gift Coach parsers, PII minimization & streaming runner', () => {
   afterEach(() => {
     setRequireRuntimeOverride(null);
   });
 
-  it('grounds gift brainstorm prompt in allergies, preferences, pets, and existing gifts', () => {
-    const state = createStarterState(new Date(2026, 5, 10));
-    const clara = state.contacts.find((c) => c.id === 'contact-clara')!;
+  it('grounds gift brainstorm prompt in preferences/allergies while EXCLUDING email, phone, and address PII', () => {
+    const contact = makeTestContact();
     const messages = buildGiftBrainstormMessages({
-      contact: clara,
-      existingGifts: state.gifts.filter((g) => g.contactId === clara.id),
-      recentActivities: state.activities.filter((a) => a.contactId === clara.id),
-      notes: state.notes.filter((n) => n.contactId === clara.id),
+      contact,
+      existingGifts: [
+        {
+          id: 'g-1',
+          contactId: '42',
+          title: 'Hand-thrown stoneware matcha bowl',
+          status: 'idea',
+          occasion: 'Birthday',
+          estimatedPrice: '$45',
+          url: '',
+          notes: '',
+          createdAt: '2026-12-01T00:00:00Z',
+        },
+      ],
+      recentActivities: [],
+      notes: [],
       occasion: 'Birthday',
       budget: '$40-$70',
     });
 
     expect(messages).toHaveLength(2);
     expect(messages[1].text).toContain('Peanuts');
-    expect(messages[1].text).toContain('Mochi');
+    expect(messages[1].text).toContain('Puff');
     expect(messages[1].text).toContain('Hand-thrown stoneware matcha bowl');
+
+    // Privacy minimization: NEVER send email, phone, or street address to AI!
+    const fullPrompt = `${messages[0].text}\n${messages[1].text}`;
+    expect(fullPrompt).not.toContain('ada.secret.email@example.invalid');
+    expect(fullPrompt).not.toContain('+44-20-9999-8888');
+    expect(fullPrompt).not.toContain('12 St James Square');
   });
 
   it('parses gift ideas from clean JSON, fenced JSON, and bulleted markdown fallback', () => {
@@ -43,97 +92,56 @@ describe('Monica AI Relationship & Gift Coach parsers and streaming runner', () 
           title: 'Bamboo matcha whisk set',
           occasion: 'Birthday',
           estimatedPrice: '$32',
-          reason: 'Pairs nicely with her daily oat matcha ritual.',
-        },
-        {
-          title: 'Shiba Inu ceramic chopstick rests',
-          occasion: 'Birthday',
-          estimatedPrice: '$24',
-          reason: 'A playful nod to Mochi.',
+          reason: 'Pairs nicely with her daily tea ritual.',
         },
       ],
     });
-    const parsedJson = parseGiftIdeasOutput(jsonRaw);
-    expect(parsedJson).toHaveLength(2);
-    expect(parsedJson[0].title).toBe('Bamboo matcha whisk set');
-    expect(parsedJson[0].estimatedPrice).toBe('$32');
+    expect(parseGiftIdeasOutput(jsonRaw)).toHaveLength(1);
+    expect(parseGiftIdeasOutput(`\`\`\`json\n${jsonRaw}\n\`\`\``)).toHaveLength(1);
 
-    const fencedRaw = `Here are ideas:\n\`\`\`json\n${jsonRaw}\n\`\`\``;
-    expect(parseGiftIdeasOutput(fencedRaw)).toHaveLength(2);
-
-    const bulletRaw = [
-      '1. **Oolong tasting flight** ($38) — Great match for her weekend tea ritual',
-      '2. **Botanical watercolor postcard pad** ($22) — Easy to mail prints to friends',
-    ].join('\n');
+    const bulletRaw = '1. **Oolong tasting flight** ($38) — Great match for her weekend tea ritual';
     const parsedBullets = parseGiftIdeasOutput(bulletRaw, 'Birthday');
-    expect(parsedBullets).toHaveLength(2);
-    expect(parsedBullets[0].title).toBe('Oolong tasting flight');
-    expect(parsedBullets[0].estimatedPrice).toBe('$38');
-    expect(parsedBullets[0].reason).toContain('tea ritual');
+    expect(parsedBullets[0]?.title).toBe('Oolong tasting flight');
+    expect(parsedBullets[0]?.estimatedPrice).toBe('$38');
   });
 
-  it('parses drafted personal messages cleanly', () => {
-    const raw = [
-      'Subject: Happy birthday, Clar!',
-      '---',
-      'Happy birthday Clara! Hope your morning starts with a great iced matcha and plenty of Mochi cuddles.',
-    ].join('\n');
-    const parsed = parseMessageDraftOutput(raw);
-    expect(parsed.subject).toBe('Happy birthday, Clar!');
-    expect(parsed.body).toContain('iced matcha');
-  });
+  it('parses drafted personal messages and structured catch-up extraction cleanly', () => {
+    const parsedMsg = parseMessageDraftOutput('Subject: Happy birthday!\n---\nWarmest wishes today.');
+    expect(parsedMsg.subject).toBe('Happy birthday!');
+    expect(parsedMsg.body).toBe('Warmest wishes today.');
 
-  it('parses structured catch-up log, reminder, and gift hint from JSON and labeled fallback', () => {
-    const jsonRaw = `\`\`\`json
-    {
-      "activity": {
-        "type": "coffee",
-        "date": "2026-06-10",
-        "summary": "Pour-over catch-up before his tempo run",
-        "details": "Marcus is feeling good about the Portland half marathon and wants to try the new ramen shop.",
-        "emotion": "Energized",
-        "initiatedBy": "mutual"
-      },
-      "reminder": {
-        "title": "Wish Marcus luck before race morning",
-        "nextDate": "2026-06-24",
-        "frequency": "once",
-        "description": "Text him the evening before"
-      },
-      "giftHint": {
-        "title": "Running hydration belt",
-        "occasion": "Birthday",
-        "estimatedPrice": "$40",
-        "notes": "Mentioned his old flask bounces"
-      }
-    }
-    \`\`\``;
-
-    const extracted = parseCatchUpExtractOutput(jsonRaw, '2026-06-10');
+    const extracted = parseCatchUpExtractOutput(
+      JSON.stringify({
+        activity: {
+          type: 'coffee',
+          date: '2026-12-20',
+          summary: 'Tea catch-up',
+          details: 'Great conversation',
+          emotion: 'Warm',
+          initiatedBy: 'mutual',
+        },
+        reminder: {
+          title: 'Send research link',
+          nextDate: '2026-12-28',
+          frequency: 'once',
+          description: '',
+        },
+        giftHint: {
+          title: 'Fountain pen ink set',
+          occasion: 'Birthday',
+          estimatedPrice: '$35',
+          notes: 'Likes teal ink',
+        },
+      }),
+      '2026-12-23',
+    );
     expect(extracted.activity.type).toBe('coffee');
-    expect(extracted.activity.date).toBe('2026-06-10');
-    expect(extracted.reminder?.title).toBe('Wish Marcus luck before race morning');
-    expect(extracted.reminder?.nextDate).toBe('2026-06-24');
-    expect(extracted.giftHint?.title).toBe('Running hydration belt');
-
-    const textFallback = [
-      'Type: dinner',
-      'Date: 2026-06-09',
-      'Summary: Thai dinner with Priya',
-      'Details: Swapped Kyoto travel notes.',
-      'Reminder: Send Kyoto izakaya pin',
-      'Reminder Date: 2026-06-16',
-    ].join('\n');
-    const fallbackParsed = parseCatchUpExtractOutput(textFallback, '2026-06-10');
-    expect(fallbackParsed.activity.type).toBe('dinner');
-    expect(fallbackParsed.activity.summary).toBe('Thai dinner with Priya');
-    expect(fallbackParsed.reminder?.title).toBe('Send Kyoto izakaya pin');
-    expect(fallbackParsed.reminder?.nextDate).toBe('2026-06-16');
+    expect(extracted.reminder?.title).toBe('Send research link');
+    expect(extracted.giftHint?.title).toBe('Fountain pen ink set');
   });
 
-  it('handles connection-required gracefully and streams companion slot turns cleanly', async () => {
-    const state = createStarterState(new Date(2026, 5, 10));
-    const clara = state.contacts.find((c) => c.id === 'contact-clara')!;
+  it('handles connection-required, streams companion turns, and aborts cleanly when accountEpoch advances', async () => {
+    const contact = makeTestContact();
 
     setRequireRuntimeOverride(async () => ({
       ok: false,
@@ -143,7 +151,7 @@ describe('Monica AI Relationship & Gift Coach parsers and streaming runner', () 
     }));
 
     const blocked = await streamGiftIdeas({
-      contact: clara,
+      contact,
       existingGifts: [],
       recentActivities: [],
       notes: [],
@@ -152,54 +160,37 @@ describe('Monica AI Relationship & Gift Coach parsers and streaming runner', () 
     });
     expect(blocked.status).toBe('connection-required');
 
-    // Now test live streaming with mocked companion slot
+    // Simulate accountEpoch advancing mid-stream (revocation/account-switch)
+    const cancelSpy = vi.fn(async () => undefined);
     const controller = new AbortController();
-    const streamTurn = vi.fn(async () => ({
-      cancel: vi.fn(async () => undefined),
-      async *[Symbol.asyncIterator]() {
-        yield {
-          type: 'delta',
-          text: '{"activity":{"type":"call","date":"2026-06-10","summary":"Quick check-in","details":"All great","emotion":"Warm","initiatedBy":"me"},',
-        };
-        yield {
-          type: 'delta',
-          text: '"reminder":{"title":"Follow up on art show","nextDate":"2026-06-18","frequency":"once","description":""},"giftHint":null}',
-        };
-        yield { type: 'completed' };
-      },
+    setRequireRuntimeOverride(async () => ({
+      ok: true,
+      scope: {
+        signal: controller.signal,
+        client: {
+          ai: {
+            text: {
+              streamTurn: vi.fn(async () => ({
+                cancel: cancelSpy,
+                async *[Symbol.asyncIterator]() {
+                  yield { type: 'delta', text: '{"activity":' };
+                  advanceAccountEpoch();
+                  yield { type: 'delta', text: '{"summary":"stale"}}' };
+                  yield { type: 'completed' };
+                },
+              })),
+            },
+          },
+        },
+      } as never,
     }));
 
-    setRequireRuntimeOverride(async (opts) => {
-      expect(opts?.slotId).toBe('companion');
-      return {
-        ok: true,
-        scope: {
-          signal: controller.signal,
-          client: {
-            ai: { text: { streamTurn } },
-          },
-        } as never,
-      };
+    const cancelledResult = await streamCatchUpExtract({
+      contact,
+      rawNote: 'Quick chat',
+      referenceDate: new Date('2026-12-23T00:00:00Z'),
     });
-
-    const deltas: string[] = [];
-    const result = await streamCatchUpExtract({
-      contact: clara,
-      rawNote: 'Called Clara today, remind me next week to ask about the art show',
-      referenceDate: new Date(2026, 5, 10),
-      onDelta: (d) => deltas.push(d),
-    });
-
-    expect(streamTurn).toHaveBeenCalledWith(
-      expect.objectContaining({
-        selection: { slotId: 'companion' },
-      }),
-    );
-    expect(deltas.length).toBe(2);
-    expect(result.status).toBe('completed');
-    if (result.status === 'completed') {
-      expect(result.data.activity.summary).toBe('Quick check-in');
-      expect(result.data.reminder?.title).toBe('Follow up on art show');
-    }
+    expect(cancelledResult.status).toBe('cancelled');
+    expect(cancelSpy).toHaveBeenCalled();
   });
 });

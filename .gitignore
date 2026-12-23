@@ -1,9 +1,13 @@
 node_modules/
 dist/
+dist-electron/
+dist-electron-package/
 dist-web/
 .vite/
 .nimi/local/
 *.local
+*.nimiapp
+*.zip
 .DS_Store
 Thumbs.db
 coverage/

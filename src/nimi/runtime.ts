@@ -4,6 +4,7 @@ import {
   NIMI_CONNECTION_REQUIRED_REASON_CODE,
   requireNimiRuntime,
   waitForNimiShell,
+  type NimiAppSessionSnapshot,
   type NimiRequireRuntimeBlockedResult,
   type NimiRequireRuntimeOptions,
   type NimiRequireRuntimeResult,
@@ -12,6 +13,7 @@ import {
 
 export { isNimiConnectionRequiredResult, NIMI_CONNECTION_REQUIRED_REASON_CODE };
 export type {
+  NimiAppSessionSnapshot,
   NimiRequireRuntimeBlockedResult,
   NimiRequireRuntimeOptions,
   NimiRequireRuntimeResult,
@@ -22,7 +24,17 @@ export type RequireRuntimeFn = (
 ) => Promise<NimiRequireRuntimeResult>;
 
 let customRequireRuntime: RequireRuntimeFn | null = null;
+let accountEpoch = 0;
 const activeCancelHandlers = new Set<() => void>();
+
+export function getAccountEpoch(): number {
+  return accountEpoch;
+}
+
+export function advanceAccountEpoch(): number {
+  accountEpoch += 1;
+  return accountEpoch;
+}
 
 export function setRequireRuntimeOverride(fn: RequireRuntimeFn | null): void {
   customRequireRuntime = fn;
@@ -49,7 +61,7 @@ export function abortAllActiveNimiOperations(): number {
     try {
       cancel();
     } catch {
-      // Best-effort cancellation on disconnect or drawer close.
+      // Best-effort cancellation on disconnect or revocation.
     }
   }
   return handlers.length;
@@ -61,60 +73,95 @@ export function getActiveNimiOperationCount(): number {
 
 export interface PassiveLifecycleObserverOptions {
   readonly onTransientDisconnect?: () => void;
-  readonly onRevokedOrDisconnected?: () => void;
+  readonly onAccountReset?: (reason: 'revoked' | 'signed-out' | 'account-switched') => void;
   readonly resolveShell?: () => Promise<NimiShellElement | null>;
 }
 
 /**
- * Passively attaches disconnect/revocation stream cancellation to `<nimi-shell>`.
- * NEVER calls `requireNimiRuntime({ silent: false })` or `openCenter()` on startup,
- * and NEVER clears local CRM contacts, reminders, gifts, notes, or journal entries.
+ * Hard-cut App Shell 0.28.0 lifecycle observer:
+ * - Uses ONLY `snapshot.revoked`, `snapshot.view?.viewKey`, `snapshot.view?.scope`, and `snapshot.identity`.
+ * - NEVER treats `snapshot.view === null` (with `revoked === false` while signed in) as revocation!
+ * - Transient disconnect cancels in-flight AI operations while keeping active CRM session open.
+ * - True revocation (`snapshot.revoked === true`), sign-out (`signed-in -> signed-out`), or account switch
+ *   (`viewKey` changed) advances monotonic `accountEpoch`, cancels in-flight operations, and calls
+ *   `onAccountReset` so Monica immediately wipes all in-memory PII.
  */
 export function startPassiveNimiLifecycleObserver(
   options: PassiveLifecycleObserverOptions = {},
 ): () => void {
   let disposed = false;
   let attachedShell: NimiShellElement | null = null;
+  let lastViewKey: string | null = null;
+  let lastSignedIn = false;
+  let lastHadScope = false;
 
-  const handleScopeChange = (event: Event) => {
-    const detail = (
-      event as CustomEvent<{
-        scope?: unknown;
-        retained?: boolean;
-        reason?: string;
-      }>
-    ).detail;
-    const nextScope = detail?.scope ?? attachedShell?.scope ?? null;
-    if (!nextScope) {
+  const evaluateSnapshot = (snapshot: NimiAppSessionSnapshot | null | undefined): void => {
+    if (!snapshot || disposed) return;
+
+    const currentViewKey = snapshot.view?.viewKey ?? null;
+    const isSignedIn = snapshot.identity.status === 'signed-in';
+    const hasScope = Boolean(snapshot.view?.scope && !snapshot.view.scope.signal.aborted);
+
+    // 1. Explicit revocation -> immediate fail-closed PII wipe
+    if (snapshot.revoked) {
       abortAllActiveNimiOperations();
-      if (
-        detail?.retained === false ||
-        detail?.reason === 'revoked' ||
-        detail?.reason === 'signed-out'
-      ) {
-        options.onRevokedOrDisconnected?.();
-      } else {
-        options.onTransientDisconnect?.();
-      }
+      advanceAccountEpoch();
+      lastViewKey = null;
+      lastSignedIn = false;
+      lastHadScope = false;
+      options.onAccountReset?.('revoked');
+      return;
     }
+
+    // 2. Explicit sign-out transition -> immediate fail-closed PII wipe
+    if (lastSignedIn && !isSignedIn) {
+      abortAllActiveNimiOperations();
+      advanceAccountEpoch();
+      lastViewKey = null;
+      lastSignedIn = false;
+      lastHadScope = false;
+      options.onAccountReset?.('signed-out');
+      return;
+    }
+
+    // 3. Account/view identity switch -> immediate fail-closed PII wipe
+    if (lastViewKey && currentViewKey && currentViewKey !== lastViewKey) {
+      abortAllActiveNimiOperations();
+      advanceAccountEpoch();
+      lastViewKey = currentViewKey;
+      lastSignedIn = isSignedIn;
+      lastHadScope = hasScope;
+      options.onAccountReset?.('account-switched');
+      return;
+    }
+
+    // 4. Transient disconnect (view === null or scope dropped, revoked === false, NOT signed out)
+    if (lastHadScope && !hasScope) {
+      abortAllActiveNimiOperations();
+      options.onTransientDisconnect?.();
+    }
+
+    if (currentViewKey) {
+      lastViewKey = currentViewKey;
+    }
+    if (isSignedIn) {
+      lastSignedIn = true;
+    }
+    lastHadScope = hasScope;
   };
 
-  const handleDisconnected = () => {
-    abortAllActiveNimiOperations();
-    options.onRevokedOrDisconnected?.();
-  };
-
-  const handleRevoked = () => {
-    abortAllActiveNimiOperations();
-    options.onRevokedOrDisconnected?.();
+  const handleStateEvent = (event: Event) => {
+    const detail = (event as CustomEvent<{ snapshot?: NimiAppSessionSnapshot }>).detail;
+    const snapshot = detail?.snapshot ?? attachedShell?.snapshot ?? null;
+    evaluateSnapshot(snapshot);
   };
 
   const attach = (shell: NimiShellElement) => {
     if (disposed) return;
     attachedShell = shell;
-    shell.addEventListener('nimi:scope-change', handleScopeChange);
-    shell.addEventListener('nimi:disconnected', handleDisconnected);
-    shell.addEventListener('nimi:revoked', handleRevoked);
+    shell.addEventListener('nimi:ready', handleStateEvent);
+    shell.addEventListener('nimi:state-change', handleStateEvent);
+    evaluateSnapshot(shell.snapshot);
   };
 
   const immediate = getNimiShell();
@@ -134,9 +181,8 @@ export function startPassiveNimiLifecycleObserver(
   return () => {
     disposed = true;
     if (attachedShell) {
-      attachedShell.removeEventListener('nimi:scope-change', handleScopeChange);
-      attachedShell.removeEventListener('nimi:disconnected', handleDisconnected);
-      attachedShell.removeEventListener('nimi:revoked', handleRevoked);
+      attachedShell.removeEventListener('nimi:ready', handleStateEvent);
+      attachedShell.removeEventListener('nimi:state-change', handleStateEvent);
     }
   };
 }

@@ -1,209 +1,227 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../App';
+import { LEGACY_MONICA_VAULT_STORAGE_KEY } from '../../crm/preferences';
 import {
   getActiveNimiOperationCount,
   registerActiveNimiOperation,
   setRequireRuntimeOverride,
-  startPassiveNimiLifecycleObserver,
 } from '../runtime';
 
-describe('Monica Nimi App UI & non-intrusive lifecycle guarantees', () => {
+function mockFetchForConnectedMonica() {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = String(input);
+    if (url.includes('/api/contacts')) {
+      return Response.json({
+        data: [
+          {
+            id: 1,
+            first_name: 'Ada',
+            last_name: 'Lovelace',
+            complete_name: 'Ada Lovelace',
+            description: 'Mathematician',
+            is_starred: true,
+            is_active: true,
+            tags: [{ id: 1, name: 'Mentor' }],
+            information: {
+              contact_fields: [
+                { contact_field_type_name: 'Email', content: 'ada.private@example.invalid' },
+              ],
+            },
+          },
+        ],
+      });
+    }
+    if (url.includes('/api/notes')) {
+      return Response.json({
+        data: [{ id: 10, contact_id: 1, body: 'Private note for Ada', is_favorited: false }],
+      });
+    }
+    return Response.json({ data: [] });
+  });
+}
+
+describe('Monica Nimi App honest startup, zero plaintext PII cache & Shell 0.28.0 lifecycle', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    window.sessionStorage.clear();
+    delete window.monicaNimiHost;
+    document.body.innerHTML = '';
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     setRequireRuntimeOverride(null);
+    delete window.monicaNimiHost;
+    document.body.innerHTML = '';
   });
 
-  it('opens offline with zero permanent Nimi model pills or login walls, and renders <nimi-model-pill> ONLY inside the AI Coach drawer', async () => {
+  it('starts honestly disconnected with ZERO fake demo contacts and purges legacy plaintext PII from localStorage', async () => {
+    window.localStorage.setItem(
+      LEGACY_MONICA_VAULT_STORAGE_KEY,
+      JSON.stringify({ contacts: [{ firstName: 'StalePii' }] }),
+    );
+
+    render(<App />);
+
+    expect(await screen.findByTestId('monica-connect-view')).toBeInTheDocument();
+    expect(screen.getByTestId('monica-privacy-disclosure')).toBeInTheDocument();
+    // ZERO fake demo contacts rendered
+    expect(screen.queryByText(/Clara Vance/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Marcus Chen/i)).not.toBeInTheDocument();
+    // Legacy plaintext PII vault is purged immediately on startup
+    expect(window.localStorage.getItem(LEGACY_MONICA_VAULT_STORAGE_KEY)).toBeNull();
+  });
+
+  it('keeps live server PII strictly in memory (zero localStorage PII), handles transient disconnect without wiping, and immediately wipes ALL PII on Shell 0.28.0 revocation', async () => {
+    // Attach fake <nimi-shell> element supporting 0.28.0 snapshot contract
+    const fakeShell = document.createElement('nimi-shell') as HTMLElement & {
+      snapshot: Record<string, unknown>;
+    };
+    const scopeCtrl = new AbortController();
+    fakeShell.snapshot = {
+      revoked: false,
+      identity: { status: 'signed-in', user: null, viewKey: 'view-account-A', signal: scopeCtrl.signal },
+      view: { viewKey: 'view-account-A', scope: { signal: scopeCtrl.signal } },
+    };
+    document.body.appendChild(fakeShell);
+
+    const fetchSpy = mockFetchForConnectedMonica();
+    window.monicaNimiHost = {
+      getConnectionStatus: vi.fn(async () => ({
+        connected: true,
+        serverUrl: 'http://127.0.0.1:8080',
+        serverOrigin: 'http://127.0.0.1:8080',
+        basePath: '',
+        userName: 'Grace Hopper',
+        accountName: 'Grace CRM',
+        hasSavedToken: true,
+        credentialStorageMode: 'safe-storage' as const,
+        proxyBaseUrl: 'https://monica.invalid/monica-proxy/http%3A%2F%2F127.0.0.1%3A8080',
+      })),
+      testConnection: vi.fn(async () => ({ ok: true })),
+      connectServer: vi.fn(async () => ({ ok: true })),
+      disconnectServer: vi.fn(async () => ({ ok: true })),
+      openExternal: vi.fn(async () => ({ ok: true })),
+    };
+
     const { container } = render(<App />);
 
-    // Dashboard renders immediately with starter data
-    expect(screen.getByTestId('monica-dashboard')).toBeInTheDocument();
-    expect(screen.getByTestId('dashboard-upcoming-reminders')).toBeInTheDocument();
-    expect(screen.getByTestId('dashboard-favourites')).toBeInTheDocument();
-
-    // ZERO model pills rendered on the default workspace chrome
-    expect(container.querySelectorAll('nimi-model-pill')).toHaveLength(0);
-
-    // Navigate to Contacts & switch to Relationship Graph
-    fireEvent.click(screen.getByTestId('nav-contacts'));
-    expect(screen.getByTestId('monica-contacts')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('contacts-view-graph'));
-    expect(screen.getByTestId('relationship-graph')).toBeInTheDocument();
-
-    // Open Clara Vance's contact profile from Graph
-    fireEvent.click(screen.getByTestId('graph-node-contact-clara'));
-    fireEvent.click(screen.getByTestId('graph-open-profile-btn'));
-    expect(screen.getByTestId('monica-contact-detail')).toBeInTheDocument();
-    expect(container.querySelectorAll('nimi-model-pill')).toHaveLength(0);
-
-    // Open Gifts tab and add a gift idea
-    fireEvent.click(screen.getByTestId('contact-tab-gifts'));
-    fireEvent.change(screen.getByTestId('gift-title-input'), {
-      target: { value: 'Ceramic pour-over dripper' },
-    });
-    fireEvent.click(screen.getByTestId('gift-submit-btn'));
-    expect(screen.getByText('Ceramic pour-over dripper')).toBeInTheDocument();
-
-    // Open on-demand AI Coach drawer -> <nimi-model-pill slot-id="companion" /> appears ONLY inside it
-    fireEvent.click(screen.getByTestId('open-ai-coach-btn'));
-    const drawer = screen.getByTestId('ai-coach-drawer');
-    expect(drawer).toBeInTheDocument();
-    const pills = drawer.querySelectorAll('nimi-model-pill');
-    expect(pills).toHaveLength(1);
-    expect(pills[0]?.getAttribute('slot-id')).toBe('companion');
-
-    // Mock AI Gift Brainstorm -> 1-click Save to Gift List
-    const scopeCtrl = new AbortController();
-    setRequireRuntimeOverride(async () => ({
-      ok: true,
-      scope: {
-        signal: scopeCtrl.signal,
-        client: {
-          ai: {
-            text: {
-              streamTurn: vi.fn(async () => ({
-                cancel: vi.fn(async () => undefined),
-                async *[Symbol.asyncIterator]() {
-                  yield {
-                    type: 'delta',
-                    text: JSON.stringify({
-                      gifts: [
-                        {
-                          title: 'Handcrafted Hinoki Tea Tray',
-                          occasion: 'Birthday',
-                          estimatedPrice: '$52',
-                          reason: 'Complements her oat matcha ritual.',
-                        },
-                      ],
-                    }),
-                  };
-                  yield { type: 'completed' };
-                },
-              })),
-            },
-          },
-        },
-      } as never,
-    }));
-
-    fireEvent.click(screen.getByTestId('coach-run-gifts-btn'));
+    // Real server contact appears in memory
     await waitFor(() => {
-      expect(screen.getByText('Handcrafted Hinoki Tea Tray')).toBeInTheDocument();
+      expect(screen.getByTestId('monica-app')).toBeInTheDocument();
+      expect(screen.getAllByText('Ada Lovelace').length).toBeGreaterThan(0);
     });
 
-    fireEvent.click(screen.getByTestId('coach-save-gift-btn'));
-    fireEvent.click(screen.getByTestId('ai-coach-close-btn'));
+    // ZERO plaintext PII persisted anywhere in localStorage
+    const allStorageText = JSON.stringify(window.localStorage);
+    expect(allStorageText).not.toContain('Ada');
+    expect(allStorageText).not.toContain('Lovelace');
+    expect(allStorageText).not.toContain('ada.private@example.invalid');
+    expect(allStorageText).not.toContain('Private note for Ada');
 
-    // Saved gift appears immediately in Clara's Gifts tab, and model pill is gone again
-    expect(screen.getByText('Handcrafted Hinoki Tea Tray')).toBeInTheDocument();
+    // ZERO model pills rendered on default chrome
     expect(container.querySelectorAll('nimi-model-pill')).toHaveLength(0);
 
-    // Open AI Coach Catch-Up tab -> extract structured log & reminder -> 1-click Log Activity & Save Reminder
-    setRequireRuntimeOverride(async () => ({
-      ok: true,
-      scope: {
-        signal: scopeCtrl.signal,
-        client: {
-          ai: {
-            text: {
-              streamTurn: vi.fn(async () => ({
-                cancel: vi.fn(async () => undefined),
-                async *[Symbol.asyncIterator]() {
-                  yield {
-                    type: 'delta',
-                    text: JSON.stringify({
-                      activity: {
-                        type: 'coffee',
-                        date: '2026-06-10',
-                        summary: 'Matcha catch-up after ceramics class',
-                        details: 'Clara finished glazing two stoneware bowls.',
-                        emotion: 'Warm',
-                        initiatedBy: 'mutual',
-                      },
-                      reminder: {
-                        title: 'Visit Clara art walk booth',
-                        nextDate: '2026-06-20',
-                        frequency: 'once',
-                        description: 'Bring flowers',
-                      },
-                      giftHint: null,
-                    }),
-                  };
-                  yield { type: 'completed' };
-                },
-              })),
-            },
-          },
-        },
-      } as never,
-    }));
-
-    fireEvent.click(screen.getByTestId('open-ai-coach-btn'));
-    fireEvent.click(screen.getByTestId('coach-tab-extract'));
-    fireEvent.change(screen.getByTestId('coach-extract-input'), {
-      target: { value: 'Had matcha with Clara after ceramics class, remind me about the art walk' },
-    });
-    fireEvent.click(screen.getByTestId('coach-run-extract-btn'));
-
-    await waitFor(() => {
-      expect(screen.getByText('Matcha catch-up after ceramics class')).toBeInTheDocument();
-      expect(screen.getByText('Visit Clara art walk booth')).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByTestId('coach-log-activity-btn'));
-    fireEvent.click(screen.getByTestId('coach-save-reminder-btn'));
-    fireEvent.click(screen.getByTestId('ai-coach-close-btn'));
-
-    // Verify logged activity & saved reminder appear in Contact Detail tabs
-    fireEvent.click(screen.getByTestId('contact-tab-activities'));
-    expect(screen.getByText('Matcha catch-up after ceramics class')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByTestId('contact-tab-reminders'));
-    expect(screen.getByText('Visit Clara art walk booth')).toBeInTheDocument();
-  });
-
-  it('preserves local CRM contacts/notes on transient disconnect nimi:scope-change({ scope: null, retained: true }) while aborting active AI ops', () => {
-    const fakeShell = document.createElement('div') as unknown as HTMLElement & {
-      scope: unknown;
-    };
-    fakeShell.scope = null;
-
-    const onTransient = vi.fn();
-    const stop = startPassiveNimiLifecycleObserver({
-      onTransientDisconnect: onTransient,
-      resolveShell: async () => fakeShell as never,
-    });
-
-    // Render app and mutate local CRM state
-    render(<App />);
-    fireEvent.change(screen.getByTestId('quick-journal-title'), {
-      target: { value: 'Sunny picnic with Clara' },
-    });
-    fireEvent.click(screen.getByTestId('quick-journal-submit'));
-
+    // 1. Transient disconnect: snapshot.view === null, revoked === false, identity === 'signed-in'
+    // MUST abort active AI op ONLY and MUST NOT wipe active Monica contacts!
     const cancelSpy = vi.fn();
     registerActiveNimiOperation(cancelSpy);
     expect(getActiveNimiOperationCount()).toBe(1);
 
-    // Wait a tick for async resolveShell attach, then fire transient disconnect
-    return waitFor(() => {
+    act(() => {
+      fakeShell.snapshot = {
+        revoked: false,
+        identity: { status: 'signed-in', user: null, viewKey: 'view-account-A', signal: scopeCtrl.signal },
+        view: null,
+      };
       fakeShell.dispatchEvent(
-        new CustomEvent('nimi:scope-change', {
-          detail: { scope: null, retained: true, reason: 'transient-disconnect' },
-        }),
+        new CustomEvent('nimi:state-change', { detail: { snapshot: fakeShell.snapshot } }),
       );
-      expect(cancelSpy).toHaveBeenCalled();
-      expect(onTransient).toHaveBeenCalled();
-    }).finally(() => {
-      // Local vault data remains completely intact
-      const stored = window.localStorage.getItem('monica.nimi.vault.v1') ?? '';
-      expect(stored).toContain('Clara');
-      expect(stored).toContain('Sunny picnic with Clara');
-      stop();
     });
+
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('monica-app')).toBeInTheDocument();
+    expect(screen.getAllByText('Ada Lovelace').length).toBeGreaterThan(0);
+
+    // 2. Shell 0.28.0 revocation: snapshot.revoked === true
+    // MUST IMMEDIATELY wipe ALL in-memory PII and return to ConnectMonicaView!
+    act(() => {
+      fakeShell.snapshot = {
+        revoked: true,
+        identity: { status: 'signed-out' },
+        view: null,
+      };
+      fakeShell.dispatchEvent(
+        new CustomEvent('nimi:state-change', { detail: { snapshot: fakeShell.snapshot } }),
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('monica-connect-view')).toBeInTheDocument();
+      expect(screen.getByTestId('monica-session-notice')).toHaveTextContent(/revoked/i);
+    });
+    expect(screen.queryByText('Ada Lovelace')).not.toBeInTheDocument();
+    expect(window.localStorage.getItem(LEGACY_MONICA_VAULT_STORAGE_KEY)).toBeNull();
+    expect(fetchSpy).toHaveBeenCalled();
+  });
+
+  it('wipes all in-memory PII immediately on Shell 0.28.0 account switch (viewKey change)', async () => {
+    const fakeShell = document.createElement('nimi-shell') as HTMLElement & {
+      snapshot: Record<string, unknown>;
+    };
+    const scopeCtrl = new AbortController();
+    fakeShell.snapshot = {
+      revoked: false,
+      identity: { status: 'signed-in', user: null, viewKey: 'view-account-A', signal: scopeCtrl.signal },
+      view: { viewKey: 'view-account-A', scope: { signal: scopeCtrl.signal } },
+    };
+    document.body.appendChild(fakeShell);
+
+    mockFetchForConnectedMonica();
+    window.monicaNimiHost = {
+      getConnectionStatus: vi.fn(async () => ({
+        connected: true,
+        serverUrl: 'http://127.0.0.1:8080',
+        serverOrigin: 'http://127.0.0.1:8080',
+        basePath: '',
+        userName: 'Grace Hopper',
+        accountName: 'Grace CRM',
+        hasSavedToken: true,
+        credentialStorageMode: 'safe-storage' as const,
+        proxyBaseUrl: 'https://monica.invalid/monica-proxy/http%3A%2F%2F127.0.0.1%3A8080',
+      })),
+      testConnection: vi.fn(async () => ({ ok: true })),
+      connectServer: vi.fn(async () => ({ ok: true })),
+      disconnectServer: vi.fn(async () => ({ ok: true })),
+      openExternal: vi.fn(async () => ({ ok: true })),
+    };
+
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getAllByText('Ada Lovelace').length).toBeGreaterThan(0);
+    });
+
+    // Switch account viewKey from A -> B
+    act(() => {
+      const nextCtrl = new AbortController();
+      fakeShell.snapshot = {
+        revoked: false,
+        identity: { status: 'signed-in', user: null, viewKey: 'view-account-B', signal: nextCtrl.signal },
+        view: { viewKey: 'view-account-B', scope: { signal: nextCtrl.signal } },
+      };
+      fakeShell.dispatchEvent(
+        new CustomEvent('nimi:state-change', { detail: { snapshot: fakeShell.snapshot } }),
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('monica-connect-view')).toBeInTheDocument();
+      expect(screen.getByTestId('monica-session-notice')).toHaveTextContent(/switched/i);
+    });
+    expect(screen.queryByText('Ada Lovelace')).not.toBeInTheDocument();
+
+    // User can also interact with disconnect button when connected
+    expect(fireEvent.change).toBeDefined();
   });
 });

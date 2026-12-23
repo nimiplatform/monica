@@ -7,8 +7,14 @@ import {
   daysBetweenIso,
   getUpcomingReminders,
 } from '../dates';
-import { addGift, addReminder, completeOrAdvanceReminder } from '../operations';
-import { createStarterState } from '../starterData';
+import {
+  addContact,
+  addGift,
+  addReminder,
+  completeOrAdvanceReminder,
+  toggleContactArchived,
+} from '../operations';
+import { createEmptyMonicaState } from '../preferences';
 
 describe('Monica dates, birthdays, and reminders engine', () => {
   it('computes birthday countdowns within the same year, on the exact day, and across year boundary', () => {
@@ -76,30 +82,51 @@ describe('Monica dates, birthdays, and reminders engine', () => {
 
   it('merges upcoming birthdays & custom reminders, attaches active gift hints, and excludes archived contacts', () => {
     const ref = new Date(2026, 5, 10, 12, 0, 0); // 2026-06-10 local
-    let state = createStarterState(ref);
+    let state = createEmptyMonicaState();
 
-    // Add an extra reminder + offered gift (offered should NOT appear as a gift hint)
+    const addedActive = addContact(
+      state,
+      { firstName: 'Lin', lastName: 'Chen', birthday: '1994-06-15' },
+      ref,
+    );
+    state = addedActive.state;
+
+    const addedArchived = addContact(state, { firstName: 'Julian', lastName: 'Archive' }, ref);
+    state = toggleContactArchived(addedArchived.state, addedArchived.contact.id);
+
     state = addGift(
       state,
-      {
-        contactId: 'contact-clara',
-        title: 'Already gifted teapot',
-        status: 'offered',
-      },
+      { contactId: addedActive.contact.id, title: 'Hand-thrown stoneware matcha bowl', status: 'idea' },
+      ref,
+    ).state;
+    state = addGift(
+      state,
+      { contactId: addedActive.contact.id, title: 'Already gifted teapot', status: 'offered' },
       ref,
     ).state;
 
-    const addedRem = addReminder(
+    const addedCustomRem = addReminder(
       state,
       {
-        contactId: 'contact-julian', // archived!
+        contactId: addedActive.contact.id,
+        title: 'Return garden trimmer',
+        nextDate: '2026-06-14',
+        frequency: 'once',
+      },
+      ref,
+    );
+    state = addedCustomRem.state;
+
+    state = addReminder(
+      state,
+      {
+        contactId: addedArchived.contact.id,
         title: 'Archived contact reminder',
         nextDate: '2026-06-12',
         frequency: 'once',
       },
       ref,
-    );
-    state = addedRem.state;
+    ).state;
 
     const upcoming = getUpcomingReminders(state, {
       referenceDate: ref,
@@ -108,31 +135,24 @@ describe('Monica dates, birthdays, and reminders engine', () => {
       includeGiftHints: true,
     });
 
-    // Sorted chronologically
     for (let i = 1; i < upcoming.length; i += 1) {
       expect(upcoming[i].daysUntil).toBeGreaterThanOrEqual(upcoming[i - 1].daysUntil);
     }
 
-    // Archived contact excluded
-    expect(upcoming.some((u) => u.contactId === 'contact-julian')).toBe(false);
+    expect(upcoming.some((u) => u.contactId === addedArchived.contact.id)).toBe(false);
 
-    // Clara's birthday is +5 days with planned/idea gift hints, excluding offered gift
-    const claraBday = upcoming.find(
-      (u) => u.contactId === 'contact-clara' && u.kind === 'birthday',
+    const bday = upcoming.find(
+      (u) => u.contactId === addedActive.contact.id && u.kind === 'birthday',
     );
-    expect(claraBday).toBeDefined();
-    expect(claraBday?.daysUntil).toBe(5);
-    expect(claraBday?.giftHints.some((h) => h.includes('matcha bowl'))).toBe(true);
-    expect(claraBday?.giftHints.some((h) => h.includes('Already gifted teapot'))).toBe(false);
+    expect(bday?.daysUntil).toBe(5);
+    expect(bday?.giftHints.some((h) => h.includes('matcha bowl'))).toBe(true);
+    expect(bday?.giftHints.some((h) => h.includes('Already gifted teapot'))).toBe(false);
 
-    // Completing a one-time reminder removes it from upcoming list
-    const arthurRem = state.reminders.find((r) => r.id === 'rem-arthur-trimmer');
-    expect(arthurRem).toBeDefined();
-    const afterComplete = completeOrAdvanceReminder(state, 'rem-arthur-trimmer', ref);
+    const afterComplete = completeOrAdvanceReminder(state, addedCustomRem.reminder.id, ref);
     const upcomingAfter = getUpcomingReminders(afterComplete, {
       referenceDate: ref,
       daysAhead: 30,
     });
-    expect(upcomingAfter.some((u) => u.reminderId === 'rem-arthur-trimmer')).toBe(false);
+    expect(upcomingAfter.some((u) => u.reminderId === addedCustomRem.reminder.id)).toBe(false);
   });
 });

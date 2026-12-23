@@ -1,41 +1,40 @@
-# Monica — Personal Relationship Manager
+# Monica — Personal CRM Companion
 
-Monica is a private, local-first personal CRM designed to help you remember the small, thoughtful details about the people you care about—birthdays, food preferences, pets, gift ideas, conversations, reminders, tasks, debts, and everyday life journal entries.
+Monica for Nimi is a native desktop companion for your real Monica Personal CRM server (self-hosted Monica or MonicaHQ) using the official Monica REST API (`/api/contacts`, `/api/notes`, `/api/reminders`, `/api/activities`, `/api/tasks`, `/api/journal`).
 
 ## First Steps
 
-1. **Open your Personal Vault immediately** — Monica launches locally with sample contacts, upcoming birthdays and reminders, gift ideas, recent calls, and life journal entries so every screen works immediately without requiring an account or server setup.
-2. **Explore Contacts & Relationships** — Open **Contacts** to filter by favourites, tags, or relationship group, switch to the interactive **Relationship Graph** to see how people connect, or click **Add person** to record someone new.
-3. **Keep rich personal context in each Contact Profile** — Open any person to track their bio and how you met, food preferences and allergies, pets, call and activity logs, recurring reminders, gift ideas (with **Idea**, **Planned**, **Offered**, and **Received** status), notes, tasks, and informal debts.
-4. **Write in your Life Journal** — Jot down a quick memory from the **Dashboard** or open **Life Journal** to record dated entries with moods, locations, and linked people.
+1. **Connect Your Monica Server** — On launch, Monica starts honestly disconnected (with zero synthetic or demo contacts). Enter your Monica server URL (for example `https://app.monicahq.com` or your self-hosted URL) and a Personal Access Token created in Monica under **Settings → API → Create New Token**.
+2. **Test & Connect** — Click **Test Connection** to verify your server and Bearer token against `/api/me` (or `/api/contacts`), then click **Connect Monica Server** to sync your real contacts, notes, reminders, activities, tasks, gifts, and journal entries into memory.
+3. **Manage Real Relationships** — Browse and search contacts, add or update contacts, record notes, activities, tasks, reminders, gift ideas, and life journal entries directly against your connected Monica server.
 
 ## Optional AI Relationship & Gift Coach (Nimi Runtime)
 
-Open the **AI Coach** drawer from any contact profile (or the top bar) whenever you want on-demand AI help powered by your connected Nimi PC (`companion` slot):
+Open the **AI Coach** drawer whenever you want on-demand AI assistance powered by your configured Nimi Runtime (`companion` slot):
 
-- **Brainstorm Gift Ideas** — Suggests tailored gifts grounded in the person's food preferences, hobbies, pets, notes, and past gifts, with one-click **Save to Gift List**.
-- **Draft Warm Messages** — Composes personalized birthday wishes or catch-up notes referencing your recent shared history, ready to copy or log as outreach.
-- **Extract Catch-Up Notes** — Turns a rough voice transcript or catch-up blurb into a structured Call/Activity log and follow-up Reminder, with one-click **Log Activity** and **Save Reminder**.
+- **Brainstorm Gift Ideas** — Generates gift ideas grounded in relationship notes, preferences, and past gifts, with one-click saving to your Monica server.
+- **Draft Personal Messages** — Drafts warm birthday wishes or catch-up messages you can review and log as outreach.
+- **Extract Catch-Up Notes** — Converts rough meeting notes into structured Monica activity logs and reminders.
 
-If Nimi is not connected or the `companion` slot is not configured yet, clicking an AI action opens Nimi Center to guide setup while keeping all your local contacts and notes intact.
+## Data Handling, Privacy & Security
+
+- **Encrypted Credential Storage**: Your Monica Personal Access Token (Bearer token) is encrypted using OS keychain protection (`Electron safeStorage`) under app-owned OS storage (`monica-companion/connection.json`), or kept in session memory only if OS encryption is unavailable.
+- **Zero Plaintext PII Cache**: Contacts, notes, reminders, activities, tasks, and journal entries are held strictly in application memory while connected and are **never** written in plaintext to `localStorage` or disk. Only your non-PII appearance theme (`auto` / `light` / `dark`) is stored locally.
+- **Immediate Fail-Closed Wipe**: Disconnecting your server, signing out of Nimi, revoking Nimi authorization, or switching Nimi accounts immediately stops in-flight operations and wipes all in-memory CRM PII.
+- **Scoped Main-Process Proxy**: All Monica API calls flow through a scoped Electron main-process proxy with origin allowlisting, SSRF/redirect hardening, blocked administrative endpoints (`/api/account`, `/api/users`, `/api/settings`, `/api/auditlogs`), and explicit confirmation required before any `DELETE` request.
+- **AI Prompt PII Minimization**: Contact emails, phone numbers, and street addresses are excluded from AI Coach prompts.
 
 ## Cross-App Integration
 
-When connected to Nimi Runtime, Monica passively exposes `io.github.nimiplatform.monica.contacts.v1` (`contacts.list_upcoming_reminders`) so other permitted Nimi apps and agents can read upcoming birthdays, reminders, and gift hints from your vault on a read-only basis.
-
-## Data & Privacy
-
-- Monica is for your eyes only: all contacts, reminders, gifts, call logs, notes, tasks, debts, and journal entries are stored locally in browser `localStorage` on this device.
-- Use **Settings → Export Vault JSON** at any time to download a complete local backup or restore from a previous JSON export.
-- Only the specific contact context or catch-up note you submit inside the **AI Coach** drawer is sent to your configured Nimi Runtime model.
+When connected to both Nimi Runtime and your Monica server, the main-process companion registers `io.github.nimiplatform.monica.contacts.v1` (`contacts.list_upcoming_reminders`) to expose privacy-minimized upcoming reminders (title, due date, days until, and contact name only — never emails, phones, or private notes). When disconnected, the provider fails closed (`MONICA_NOT_CONNECTED`).
 
 ## Limitations
 
-- This standalone desktop and web edition runs entirely client-side without requiring a PHP/Laravel server, database, or email daemon; reminders appear in-app and via Nimi cross-app read queries rather than sending outbound SMTP emails.
-- Local storage is scoped per browser profile/origin; export JSON backups before clearing browser site data.
+- Requires a reachable Monica server with Personal Access Token API access enabled; this companion does not include an offline local database or synthetic demo vault.
+- Server-specific fields not exposed by your Monica server's REST API version (such as custom pet metadata or relationship graph edges) remain session-only unless synced via upstream endpoints.
 
 ## Help & Upstream Project
 
-- Monica Nimi adaptation & issue tracker: https://github.com/nimiplatform/monica/issues
+- Monica Nimi companion issues: https://github.com/nimiplatform/monica/issues
 - Upstream Monica project (AGPL-3.0-or-later): https://github.com/monicahq/monica
-- Upstream Monica documentation: https://my.monicahq.com/docs
+- Upstream Monica API documentation: https://www.monicahq.com/api

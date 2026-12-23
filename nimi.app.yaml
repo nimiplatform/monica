@@ -3,19 +3,16 @@ app_id: io.github.nimiplatform.monica
 profile: standalone
 manifest_role: submitted-input
 carriers:
-  - managed-web
-  - web
-public_slug: monica
-routing_mode: spa
+  - native
 surface_tone: auto
 access_mode: guest-preview
 locales:
   en:
     display_name: Monica
-    summary: Local-first Personal Relationship Manager (Personal CRM) to remember birthdays, gift ideas, preferences, calls, and life journal moments—plus an on-demand Nimi AI Relationship & Gift Coach.
+    summary: Native desktop Personal CRM companion for your Monica server (REST API). Browse contacts, notes, reminders, activities, tasks, and journal with zero plaintext PII cache and an on-demand Nimi AI Coach.
   zh:
     display_name: Monica 个人关系管家
-    summary: 本地优先的个人关系管理（Personal CRM）应用，帮助你记住亲友生日、礼物灵感、饮食偏好、通话记录与生活日记，并按需提供 Nimi AI 关系与送礼教练。
+    summary: 连接你自己的 Monica 服务器的原生桌面个人关系管理伴侣（REST API）。支持联系人、笔记、提醒、活动、任务与日记管理，严格零明文 PII 本地缓存，按需提供 Nimi AI 关系教练。
 app_access:
   - runtime.consume
   - integration.provide
@@ -23,31 +20,34 @@ ai_slots:
   - slot_id: companion
     capability_contract: text.generate
     label: AI Relationship & Gift Coach
-    description: Brainstorms contact-grounded gift ideas, drafts warm birthday or catch-up messages, and extracts structured call logs and reminders from quick notes.
+    description: Brainstorms contact-grounded gift ideas, drafts personal messages, and extracts structured activity logs and reminders from catch-up notes using non-PII context.
     required: true
-remote_access:
-  mode: direct
 storage_policy:
-  kind: nimi-mediated-default
-build:
-  output_dir: dist/renderer
-  build_command: pnpm run build
-  test_command: pnpm run test:app
-  targets:
-    desktop-universal:
-      payload_path: dist/renderer
-      runtime_entry: payload/index.html
-      build_command: pnpm run build
-    web:
-      payload_path: dist-web
-      runtime_entry: payload/index.html
-      build_command: pnpm run build:web
+  kind: app-owned-os-storage
+  os_storage_disclosure:
+    - path_pattern: Electron userData within the Nimi host profile (monica-companion/connection.json)
+      purpose: Stores your configured Monica server URL, authenticated account label, and Electron safeStorage-encrypted Bearer API token (never written in plaintext; falls back to session-only memory when OS encryption is unavailable) used solely by the scoped main-process proxy; zero contact PII is ever stored on disk
+      expected_size_band: Under 64 KiB
+    - path_pattern: Electron userData within the Nimi host profile (monica-companion/proxy-allowlist.json)
+      purpose: Machine-local allowlist restricting the main-process Monica proxy strictly to your configured HTTP/HTTPS Monica server origin
+      expected_size_band: Under 64 KiB
 local_development:
   electron:
     renderer_origin: http://127.0.0.1:4445
-  web:
-    command: pnpm run dev:web
-    local_port: 4445
+    host_source_directory: src-electron
+build:
+  output_dir: dist/renderer
+  build_command: pnpm run build:electron:production
+  test_command: pnpm run test:app
+  targets:
+    windows-x86_64:
+      payload_path: dist-electron-package/monica-nimi-shell-win32-x64
+      runtime_entry: payload/monica-nimi-shell.exe
+      build_command: pnpm run build:electron:production
+    macos-aarch64:
+      payload_path: dist-electron-package/monica-nimi-shell-darwin-arm64
+      runtime_entry: payload/monica-nimi-shell.app/Contents/MacOS/monica-nimi-shell
+      build_command: pnpm run build:electron:production
 safety_profile:
   intended_audience: general
   content_descriptors: []
@@ -64,9 +64,9 @@ safety_profile:
         export_visible_marking: absent
         machine_readable_marking: absent
   data_practices:
-    publisher_direct_external_network: false
+    publisher_direct_external_network: true
     telemetry: []
-    third_party_account: none
+    third_party_account: required
     user_content_sharing: none
     commercial_features: []
     sensitive_data_categories:

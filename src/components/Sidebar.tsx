@@ -6,6 +6,7 @@ import {
   Moon,
   Network,
   Plus,
+  RefreshCw,
   Search,
   Settings,
   Sparkles,
@@ -27,12 +28,14 @@ interface SidebarProps {
   searchQuery: string;
   resolvedDark: boolean;
   themePreference: ThemePreference;
+  syncing?: boolean;
   onSearchChange: (value: string) => void;
   onNavigate: (view: ActiveView, opts?: { contactsMode?: 'directory' | 'graph' }) => void;
   onOpenAddContact: () => void;
   onOpenAiCoach: () => void;
   onCycleTheme: () => void;
   onOpenSettings: () => void;
+  onRefreshServer?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -45,12 +48,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   searchQuery,
   resolvedDark,
   themePreference,
+  syncing = false,
   onSearchChange,
   onNavigate,
   onOpenAddContact,
   onOpenAiCoach,
   onCycleTheme,
   onOpenSettings,
+  onRefreshServer,
 }) => {
   const navBtnClass = (active: boolean) =>
     `flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-[13.5px] font-medium transition-colors cursor-pointer ${
@@ -82,16 +87,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </button>
 
-        <button
-          type="button"
-          data-testid="theme-toggle-btn"
-          onClick={onCycleTheme}
-          title={`Theme: ${themePreference} (click to switch)`}
-          aria-label={`Switch theme (current: ${themePreference})`}
-          className="rounded-md p-1.5 text-muted hover:bg-hover hover:text-ink transition-colors cursor-pointer"
-        >
-          {resolvedDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-        </button>
+        <div className="flex items-center gap-0.5">
+          {onRefreshServer && (
+            <button
+              type="button"
+              data-testid="sidebar-refresh-btn"
+              disabled={syncing}
+              onClick={onRefreshServer}
+              title="Sync from Monica server"
+              aria-label="Sync from Monica server"
+              className="rounded-md p-1.5 text-muted hover:bg-hover hover:text-ink transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
+            </button>
+          )}
+          <button
+            type="button"
+            data-testid="theme-toggle-btn"
+            onClick={onCycleTheme}
+            title={`Theme: ${themePreference} (click to switch)`}
+            aria-label={`Switch theme (current: ${themePreference})`}
+            className="rounded-md p-1.5 text-muted hover:bg-hover hover:text-ink transition-colors cursor-pointer"
+          >
+            {resolvedDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
+        </div>
       </div>
 
       {/* Quick search */}
@@ -231,7 +251,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             className="flex items-center justify-center gap-1.5 rounded-lg border border-hairline bg-card px-2.5 py-1.5 text-[12.5px] font-medium text-body hover:bg-hover hover:text-ink transition-colors cursor-pointer"
           >
             <Settings className="h-3.5 w-3.5" />
-            Vault
+            Server
           </button>
         </div>
       </div>
