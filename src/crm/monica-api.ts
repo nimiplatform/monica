@@ -424,6 +424,66 @@ export async function searchMonicaContacts(
   return extractDataArray(envelope).map((c, idx) => mapMonicaContact(c, idx));
 }
 
+async function resolveMonicaGenderId(
+  base: string,
+  fetchImpl: typeof fetch,
+): Promise<number> {
+  const envelope = await fetchJson<unknown>(
+    `${base}/api/genders?limit=50`,
+    { method: 'GET' },
+    fetchImpl,
+  );
+  const genders = extractDataArray(envelope);
+  const neutral = genders.find((g) => asString(g.type).toUpperCase() === 'O');
+  const picked = neutral ?? genders[0];
+  const rawId = picked?.id;
+  const numeric = typeof rawId === 'number' ? Math.trunc(rawId) : Number.parseInt(String(rawId ?? ''), 10);
+  if (!Number.isFinite(numeric) || numeric <= 0) {
+    throw new MonicaApiError('Monica account returned no valid gender entries from /api/genders.', 422);
+  }
+  return numeric;
+}
+
+async function resolveMonicaActivityTypeId(
+  base: string,
+  activityType: CallActivityType | undefined,
+  fetchImpl: typeof fetch,
+): Promise<number> {
+  const envelope = await fetchJson<unknown>(
+    `${base}/api/activitytypes?limit=50`,
+    { method: 'GET' },
+    fetchImpl,
+  );
+  const types = extractDataArray(envelope);
+  const keywords: Record<CallActivityType, readonly string[]> = {
+    call: ['call', 'phone', 'talked'],
+    coffee: ['coffee', 'tea', 'cafe', 'drink'],
+    dinner: ['dinner', 'lunch', 'restaurant', 'ate', 'meal', 'food'],
+    walk: ['walk', 'hike', 'sport', 'outside'],
+    message: ['message', 'email', 'talked'],
+    visit: ['visit', 'home', 'hung out'],
+    event: ['hung out', 'movie', 'event'],
+  };
+  const wanted = activityType ? keywords[activityType] : [];
+  const matched =
+    wanted.length > 0
+      ? types.find((t) => {
+          const name = asString(t.name).toLowerCase();
+          return wanted.some((kw) => name.includes(kw));
+        })
+      : undefined;
+  const picked = matched ?? types[0];
+  const rawId = picked?.id;
+  const numeric = typeof rawId === 'number' ? Math.trunc(rawId) : Number.parseInt(String(rawId ?? ''), 10);
+  if (!Number.isFinite(numeric) || numeric <= 0) {
+    throw new MonicaApiError(
+      'Monica account returned no valid activity types from /api/activitytypes.',
+      422,
+    );
+  }
+  return numeric;
+}
+
 export async function createMonicaContact(
   proxyBaseUrl: string,
   input: {
@@ -437,12 +497,13 @@ export async function createMonicaContact(
   fetchImpl: typeof fetch = globalThis.fetch,
 ): Promise<Contact> {
   const base = proxyBaseUrl.replace(/\/+$/u, '');
+  const genderId = await resolveMonicaGenderId(base, fetchImpl);
   const bdayParts = input.birthday ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(input.birthday) : null;
   const payload: Record<string, unknown> = {
     first_name: input.firstName.trim(),
     last_name: input.lastName?.trim() || null,
     nickname: input.nickname?.trim() || null,
-    gender_id: 1,
+    gender_id: genderId,
     is_birthdate_known: Boolean(bdayParts),
     ...(bdayParts
       ? {
@@ -477,12 +538,13 @@ export async function updateMonicaContact(
   fetchImpl: typeof fetch = globalThis.fetch,
 ): Promise<Contact> {
   const base = proxyBaseUrl.replace(/\/+$/u, '');
+  const genderId = await resolveMonicaGenderId(base, fetchImpl);
   const bdayParts = input.birthday ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(input.birthday) : null;
   const payload: Record<string, unknown> = {
     first_name: input.firstName.trim(),
     last_name: input.lastName?.trim() || null,
     nickname: input.nickname?.trim() || null,
-    gender_id: 1,
+    gender_id: genderId,
     is_birthdate_known: Boolean(bdayParts),
     ...(bdayParts
       ? {
@@ -587,6 +649,7 @@ export async function createMonicaActivity(
   fetchImpl: typeof fetch = globalThis.fetch,
 ): Promise<CallActivity> {
   const base = proxyBaseUrl.replace(/\/+$/u, '');
+  const activityTypeId = await resolveMonicaActivityTypeId(base, input.type, fetchImpl);
   const numericContactId = Number.parseInt(input.contactId, 10);
   const envelope = await fetchJson<unknown>(
     `${base}/api/activities`,
@@ -596,7 +659,7 @@ export async function createMonicaActivity(
         summary: input.summary.trim(),
         description: input.details?.trim() || null,
         happened_at: input.date,
-        activity_type_id: 1,
+        activity_type_id: activityTypeId,
         contacts: [Number.isFinite(numericContactId) ? numericContactId : input.contactId],
       }),
     },

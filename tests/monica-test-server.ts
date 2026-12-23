@@ -169,6 +169,31 @@ export async function startMonicaTestServer(options?: {
         return;
       }
 
+      // Per-account genders and activity types (non-1 IDs matching multi-account Monica servers!)
+      const accountGenderIds = new Set([4, 5, 6]);
+      const accountActivityTypes = [
+        { id: 14, name: 'just hung out' },
+        { id: 15, name: 'had coffee together' },
+        { id: 16, name: 'phone call' },
+      ];
+      const accountActivityTypeIds = new Set(accountActivityTypes.map((t) => t.id));
+
+      if (pathname === '/api/genders' && method === 'GET') {
+        respond(res, 200, {
+          data: [
+            { id: 4, name: 'Man', type: 'M' },
+            { id: 5, name: 'Woman', type: 'F' },
+            { id: 6, name: 'Rather not say', type: 'O' },
+          ],
+        });
+        return;
+      }
+
+      if (pathname === '/api/activitytypes' && method === 'GET') {
+        respond(res, 200, { data: accountActivityTypes });
+        return;
+      }
+
       // /api/contacts
       if (pathname === '/api/contacts' && method === 'GET') {
         const q = (url.searchParams.get('query') ?? '').trim().toLowerCase();
@@ -184,6 +209,10 @@ export async function startMonicaTestServer(options?: {
       }
       if (pathname === '/api/contacts' && method === 'POST') {
         const body = await readJson(req);
+        if (!accountGenderIds.has(Number(body.gender_id))) {
+          respond(res, 404, { error: { message: 'Gender not found for account' } });
+          return;
+        }
         const created: Record<string, unknown> = {
           id: ++nextId,
           first_name: String(body.first_name ?? ''),
@@ -211,6 +240,10 @@ export async function startMonicaTestServer(options?: {
         }
         if (method === 'PUT') {
           const body = await readJson(req);
+          if (!accountGenderIds.has(Number(body.gender_id))) {
+            respond(res, 404, { error: { message: 'Gender not found for account' } });
+            return;
+          }
           contacts[idx] = {
             ...contacts[idx],
             first_name: body.first_name ?? contacts[idx].first_name,
@@ -293,13 +326,19 @@ export async function startMonicaTestServer(options?: {
       }
       if (pathname === '/api/activities' && method === 'POST') {
         const body = await readJson(req);
+        const actTypeId = Number(body.activity_type_id);
+        if (!accountActivityTypeIds.has(actTypeId)) {
+          respond(res, 404, { error: { message: 'The resource has not been found' } });
+          return;
+        }
+        const matchedType = accountActivityTypes.find((t) => t.id === actTypeId) ?? accountActivityTypes[0];
         const attendeeList = Array.isArray(body.contacts) ? body.contacts : [];
         const created = {
           id: ++nextId,
           summary: String(body.summary ?? ''),
           description: String(body.description ?? ''),
           happened_at: String(body.happened_at ?? '2026-12-23'),
-          activity_type: { id: 1, name: 'Call' },
+          activity_type: matchedType,
           attendees: { contacts: attendeeList.map((cid) => ({ id: Number(cid) })) },
           created_at: new Date().toISOString(),
         };
