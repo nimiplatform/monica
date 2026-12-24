@@ -34,6 +34,6 @@ Monica for Nimi 是连接你自己的真实 Monica 服务器（自托管实例�
 
 ## 帮助与上游项目
 
-- Monica Nimi 伴侣问题反馈：https://github.com/nimiplatform/monica/issues
+- Monica Nimi 伴侣问题反馈：[Nimi Issues](https://github.com/nimiplatform/nimi/issues)
 - 上游 Monica 开源项目（AGPL-3.0-or-later）：https://github.com/monicahq/monica
 - 上游 Monica API 文档：https://www.monicahq.com/api

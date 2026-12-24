@@ -35,6 +35,6 @@ When connected to both Nimi Runtime and your Monica server, the main-process com
 
 ## Help & Upstream Project
 
-- Monica Nimi companion issues: https://github.com/nimiplatform/monica/issues
+- Monica Nimi companion issues: [Nimi Issues](https://github.com/nimiplatform/nimi/issues)
 - Upstream Monica project (AGPL-3.0-or-later): https://github.com/monicahq/monica
 - Upstream Monica API documentation: https://www.monicahq.com/api

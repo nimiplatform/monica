@@ -1,3 +1,9 @@
+> **Independent Nimi adaptation** of [monicahq/monica](https://github.com/monicahq/monica)
+>
+> Nimi maintains this unofficial fork. No upstream endorsement is implied. [Report issues with this version to Nimi](https://github.com/nimiplatform/nimi/issues).
+>
+> Upstream maintainers are welcome to take over the integration. We honor requests to remove it even when the license allows continued use. [Adaptation policy](https://github.com/nimiplatform/nimi/blob/main/OPEN_SOURCE_ADAPTATIONS.md) · [ecosystem@nimi.ai](mailto:ecosystem@nimi.ai)
+
 # Monica — Personal CRM (Nimi Edition)
 
 Local-first Personal Relationship Manager adapted from [monicahq/monica](https://github.com/monicahq/monica) (baseline commit `041576a`, licensed under AGPL-3.0-or-later) as a standalone `managed-web` + `web` Nimi App.
